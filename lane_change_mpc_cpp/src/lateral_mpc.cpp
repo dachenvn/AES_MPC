@@ -158,7 +158,7 @@ void LateralMPCController::buildDenseQP(
 
     // ---- 输入变化率权重 ----
     Eigen::MatrixXd R_delta = Eigen::MatrixXd::Zero(N, N);
-    double gamma = 5e-7;
+    double gamma = 1e-5;
     for (int k = 0; k < N; ++k) {
         R_delta(k, k) += gamma;
         if (k > 0) {
@@ -190,7 +190,7 @@ void LateralMPCController::buildDenseQP(
 Eigen::VectorXd LateralMPCController::solveQP_ProjectedGradient(
     const Eigen::MatrixXd& H, const Eigen::VectorXd& f_vec,
     double lb, double ub, int N,
-    const Eigen::VectorXd& /*u0*/, int max_iter) {
+    const Eigen::VectorXd& u0, int max_iter) {  //参数名 u0 被注释掉了（/*u0*/），函数体内完全没有使用这个初始猜测。实际的求解起点是无约束最优解：
 
     // min 0.5 * u^T * H * u + f^T * u
     // s.t. lb <= u_i <= ub

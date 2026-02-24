@@ -14,21 +14,27 @@ void LaneChangeSimulation::setupScenario(int sc) {
     scenario = sc;
     vehicles.clear();
     if (sc == 1) {
+        // 场景1: 需要减速换道
+        // ego 距 S2(目标车道前车) 仅15m, 安全裕度=18m, 间距不足
+        // 必须先减速让 S2 拉开距离, 再进行横向换道
         double v_all = 15.0;
         ego_vx0 = v_all;
         ego_s0 = 0.0;
         vehicles["S1"] = SurroundingVehicle(80.0, v_all, "S1");
-        vehicles["S2"] = SurroundingVehicle(40.0, v_all, "S2");
+        vehicles["S2"] = SurroundingVehicle(15.0, v_all, "S2");   // 目标车道前车, 紧邻
         vehicles["S3"] = SurroundingVehicle(-60.0, v_all, "S3");
-        vehicles["S4"] = SurroundingVehicle(-30.0, v_all, "S4");
+        vehicles["S4"] = SurroundingVehicle(-40.0, v_all, "S4");  // 目标车道后车
     } else if (sc == 2) {
+        // 场景2: 需要加速换道
+        // S2(目标车道前车) 在25m处以25m/s行驶, ego初始太近
+        // 必须先加速缩小速差, 再进行横向换道
         double v_ego = 15.0, v_target = 25.0;
         ego_vx0 = v_ego;
         ego_s0 = 0.0;
-        vehicles["S1"] = SurroundingVehicle(100.0, v_ego, "S1");
-        vehicles["S2"] = SurroundingVehicle(100.0, v_target, "S2");
-        vehicles["S3"] = SurroundingVehicle(-80.0, v_ego, "S3");
-        vehicles["S4"] = SurroundingVehicle(-60.0, v_target, "S4");
+        vehicles["S1"] = SurroundingVehicle(80.0, v_ego, "S1");
+        vehicles["S2"] = SurroundingVehicle(25.0, v_target, "S2");  // 目标车道前车, 近距离高速
+        vehicles["S3"] = SurroundingVehicle(-60.0, v_ego, "S3");
+        vehicles["S4"] = SurroundingVehicle(-80.0, v_target, "S4"); // 目标车道后车, 高速追赶
     }
 }
 

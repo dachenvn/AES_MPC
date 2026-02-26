@@ -158,7 +158,7 @@ void LateralMPCController::buildDenseQP(
 
     // ---- 输入变化率权重 ----
     Eigen::MatrixXd R_delta = Eigen::MatrixXd::Zero(N, N);
-    double gamma = 5e-7;
+    double gamma = 1e-5;
     for (int k = 0; k < N; ++k) {
         R_delta(k, k) += gamma;
         if (k > 0) {
@@ -183,24 +183,25 @@ void LateralMPCController::buildDenseQP(
 }
 
 // ============================================================
-// Box-constrained QP 求解器
+// Box-constrained QP 求解器 (支持逐步不同的 box 约束)
 // Step 1: Cholesky 直接求解无约束最优
 // Step 2: 谱范数步长投影梯度法精化 (处理 box 约束)
+// lb_vec(i) <= u(i) <= ub_vec(i)  -- 摩擦圆约束使每步上下界不同
 // ============================================================
 Eigen::VectorXd LateralMPCController::solveQP_ProjectedGradient(
     const Eigen::MatrixXd& H, const Eigen::VectorXd& f_vec,
-    double lb, double ub, int N,
-    const Eigen::VectorXd& /*u0*/, int max_iter) {
+    const Eigen::VectorXd& lb_vec, const Eigen::VectorXd& ub_vec,
+    int N, const Eigen::VectorXd& u0, int max_iter) {
 
     // min 0.5 * u^T * H * u + f^T * u
-    // s.t. lb <= u_i <= ub
+    // s.t. lb_vec(i) <= u(i) <= ub_vec(i)
 
     // Step 1: 无约束最优解 (Cholesky 分解, O(N³) 对 N=25 很快)
     Eigen::VectorXd u = H.ldlt().solve(-f_vec);
 
-    // 投影到 box
+    // 投影到逐步 box
     for (int i = 0; i < N; ++i)
-        u(i) = std::max(lb, std::min(ub, u(i)));
+        u(i) = std::max(lb_vec(i), std::min(ub_vec(i), u(i)));
 
     // Step 2: 投影梯度精化 (使用谱范数 = λ_max 计算正确步长)
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(H, Eigen::EigenvaluesOnly);
@@ -211,9 +212,9 @@ Eigen::VectorXd LateralMPCController::solveQP_ProjectedGradient(
         Eigen::VectorXd grad = H * u + f_vec;
         Eigen::VectorXd u_new = u - step * grad;
 
-        // 投影到 [lb, ub]
+        // 投影到逐步 [lb_vec(i), ub_vec(i)]
         for (int i = 0; i < N; ++i)
-            u_new(i) = std::max(lb, std::min(ub, u_new(i)));
+            u_new(i) = std::max(lb_vec(i), std::min(ub_vec(i), u_new(i)));
 
         double diff = (u_new - u).norm();
         u = u_new;
@@ -242,12 +243,27 @@ MPCResult LateralMPCController::solve(
     buildDenseQP(xi_current, vx_profile, ey_ref,
                  ey_max_arr, ey_min_arr, H, f_vec);
 
-    double Fyf_max = 8000.0;
+    // ---- 摩擦圆约束: 根据每步 Fxf/Fzf 动态计算 Fyf 上下界 ----
+    // 论文公式(31)-(32): Lx*Fxf + Ly*Fyf <= M (半空间近似摩擦圆)
+    Eigen::VectorXd lb_vec(N), ub_vec(N);
+    for (int k = 0; k < N; ++k) {
+        double ax_k = ax_profile[k];
+        double Fxf_k = vp.m * ax_k + vp.FR;   // 前轴纵向力
+        double Fzf_k, Fzr_k;
+        tire.computeVerticalLoads(ax_k, Fzf_k, Fzr_k);  // 载荷转移
+
+        double Fyf_min_k, Fyf_max_k;
+        stability.computeFyfBounds(Fxf_k, Fzf_k, Fyf_min_k, Fyf_max_k);
+
+        lb_vec(k) = Fyf_min_k;
+        ub_vec(k) = Fyf_max_k;
+    }
+
     Eigen::VectorXd u0 = Eigen::VectorXd::Constant(N, Fyf_prev);
 
-    // 求解
+    // 求解 (使用摩擦圆约束的逐步 box 约束)
     Eigen::VectorXd Fyf_opt = solveQP_ProjectedGradient(
-        H, f_vec, -Fyf_max, Fyf_max, N, u0);
+        H, f_vec, lb_vec, ub_vec, N, u0);
 
     // 预测
     Eigen::MatrixXd xi_pred = predict(xi_current, Fyf_opt, vx_profile);

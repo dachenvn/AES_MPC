@@ -13,8 +13,18 @@ void LaneChangePlanner::computeLongitudinalSafetyCorridor(
     std::vector<double>& s_max, std::vector<double>& s_min) const {
 
     int Np = cp.Np;
-    int n_lat = lcp.n_lat;
-    int Nlat = std::min(Nlon + n_lat, Np);
+
+    // 根据 t_lat 和变步长结构动态计算横向段结束步索引
+    // 而不是使用固定的 n_lat (它忽略了 ZOH/FOH 步长差异)
+    double t_lat_end_abs = predTimes[Nlon] + lcp.t_lat;
+    int Nlat = Nlon;
+    for (int k = Nlon; k <= Np; ++k) {
+        if (predTimes[k] <= t_lat_end_abs)
+            Nlat = k;
+        else
+            break;
+    }
+    Nlat = std::min(Nlat, Np);
 
     s_max.assign(Np + 1, std::numeric_limits<double>::infinity());
     s_min.assign(Np + 1, -std::numeric_limits<double>::infinity());
@@ -131,15 +141,20 @@ LongitudinalPlanResult LaneChangePlanner::planLongitudinalTrajectory(
     }
 
     LongitudinalPlanResult result;
-    bool flag = false;
 
-    // Fig. 6 算法: 遍历 Nlon
-    for (int Nlon = 0; Nlon <= Np - lcp.n_lat; ++Nlon) {   //这里看出假定横向只有3s的窗口
+    // Fig. 6 算法: 从最小 Nlon 开始遍历, 找到第一个可行的即停止
+    // (优先最早开始换道, 在该 Nlon 下选择最小 |ax|)
+    for (int Nlon = 0; Nlon <= Np; ++Nlon) {
+        // 检查 Nlon 是否留足横向段空间
+        double t_nlon = predTimes[Nlon];
+        if (t_nlon + lcp.t_lat > predTimes[Np])
+            break;  // 剩余预测时域不足以完成横向换道
+
         std::vector<double> s_max_vec, s_min_vec;
-        computeLongitudinalSafetyCorridor(      //计算纵向安全走廊
+        computeLongitudinalSafetyCorridor(
             ego_s0, ego_vx0, vehicles, Nlon, predTimes, s_max_vec, s_min_vec);
 
-        // 搜索可行轨迹
+        // 搜索当前 Nlon 下的可行轨迹, 选最小 |ax|
         double best_local_ax = 0.0;
         bool found_local = false;
         std::vector<double> best_s, best_vx;
@@ -147,15 +162,12 @@ LongitudinalPlanResult LaneChangePlanner::planLongitudinalTrajectory(
         for (auto& rt : RT) {
             bool ok = true;
             if (rt.ax < ax_lo || rt.ax > ax_hi) { ok = false; }
-            // 遍历所有时间步，检查位移(最关键)
             for (int k = 0; k <= Np && ok; ++k) {
-                // 检查位移约束
                 if (rt.s[k] > s_max_vec[k] || rt.s[k] < s_min_vec[k])
                     ok = false;
                 if (rt.vx[k] < lcp.vx_min || rt.vx[k] > lcp.vx_max)
                     ok = false;
             }
-            //选择当前Nlon下可行加速度最小的轨迹，速度最平缓
             if (ok) {
                 if (!found_local || std::abs(rt.ax) < std::abs(best_local_ax)) {
                     best_local_ax = rt.ax;
@@ -166,32 +178,40 @@ LongitudinalPlanResult LaneChangePlanner::planLongitudinalTrajectory(
             }
         }
 
-        //更新全局最优轨迹
+        // 找到第一个可行 Nlon 即选定 (Fig. 6: 优先最早换道)
         if (found_local) {
-            if (!flag || std::abs(best_local_ax) < std::abs(result.best_ax)) {
-                result.best_ax = best_local_ax;
-                result.best_Nlon = Nlon;
-                result.s_traj = best_s;
-                result.vx_traj = best_vx;
-                flag = true;
-            }
+            result.best_ax = best_local_ax;
+            result.best_Nlon = Nlon;
+            result.s_traj = best_s;
+            result.vx_traj = best_vx;
+            break;
         }
     }
 
-    result.success = flag;
-    fsmState = flag ? LaneChangeState::LONGITUDINAL_SEGMENT
-                    : LaneChangeState::SUSPENDED;
+    result.success = (result.best_Nlon >= 0);
+    fsmState = result.success ? LaneChangeState::LONGITUDINAL_SEGMENT
+                              : LaneChangeState::SUSPENDED;
     return result;
 }
 
 void LaneChangePlanner::computeLateralSafetyCorridor(
     const std::vector<double>& /*s_traj*/, int Nlon,
     const std::map<std::string, SurroundingVehicle>& /*vehicles*/,
-    const std::vector<double>& /*predTimes*/,
+    const std::vector<double>& predTimes,
     std::vector<double>& ey_max, std::vector<double>& ey_min) const {
 
     int Np = cp.Np;
-    int Nlat_star = std::min(Nlon + lcp.n_lat, Np);
+
+    // 根据 t_lat 和变步长结构动态计算横向段结束步索引
+    double t_lat_end_abs = predTimes[Nlon] + lcp.t_lat;
+    int Nlat_star = Nlon;
+    for (int k = Nlon; k <= Np; ++k) {
+        if (predTimes[k] <= t_lat_end_abs)
+            Nlat_star = k;
+        else
+            break;
+    }
+    Nlat_star = std::min(Nlat_star, Np);
 
     double half_lane = lcp.lane_width / 2.0;
     double ds = lcp.ds;

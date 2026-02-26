@@ -63,9 +63,9 @@ private:
                        const std::vector<double>& ey_min_arr,
                        Eigen::MatrixXd& H, Eigen::VectorXd& f_vec);
 
-    // 投影梯度法QP求解
+    // 投影梯度法QP求解 (支持逐步不同的 box 约束)
     Eigen::VectorXd solveQP_ProjectedGradient(
         const Eigen::MatrixXd& H, const Eigen::VectorXd& f_vec,
-        double lb, double ub, int N,
-        const Eigen::VectorXd& u0, int max_iter = 500);
+        const Eigen::VectorXd& lb_vec, const Eigen::VectorXd& ub_vec,
+        int N, const Eigen::VectorXd& u0, int max_iter = 500);
 };

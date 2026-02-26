@@ -15,17 +15,20 @@ endif()
 # 头文件目录
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
+# # 源文件
+# set(SOURCES
+#     src/tire_model.cpp
+#     src/vehicle_model.cpp
+#     src/discretization.cpp
+#     src/lane_change_planner.cpp
+#     src/constraints.cpp
+#     src/lateral_mpc.cpp
+#     src/simulation.cpp
+#     src/main.cpp
+# )
+
 # 源文件
-set(SOURCES
-    src/tire_model.cpp
-    src/vehicle_model.cpp
-    src/discretization.cpp
-    src/lane_change_planner.cpp
-    src/constraints.cpp
-    src/lateral_mpc.cpp
-    src/simulation.cpp
-    src/main.cpp
-)
+aux_source_directory(${PROJECT_SOURCE_DIR}/src SOURCES)
 
 add_executable(lane_change_mpc ${SOURCES})
 target_link_libraries(lane_change_mpc Eigen3::Eigen)
